@@ -1,0 +1,2 @@
+d5c1d46ff32f5d12d116a239e9ba1b76fd5f7da4a9793c3e4760c5caa0144be0  CodexManager-0.1.1-Full.zip
+0e96bafe4df14d506ef97f414f8a3f8e26bc07a9ec09240763264f165a91eb12  CodexManager-0.1.1-Lite.zip
