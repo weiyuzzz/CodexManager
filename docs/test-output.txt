@@ -1,0 +1,29 @@
+PASS read-only preview, missing profile, directory-only C
+PASS idempotent scan, preserve old archives
+PASS protect primary
+PASS batch skips renamed primary
+PASS SQL constraint refuses main archive
+PASS reject launching archived entry
+PASS restore same directory
+PASS skip occupied unindexed path
+PASS duplicate names
+PASS path traversal
+PASS directory redirection denied
+PASS default environment isolation
+PASS independent launch packages
+PASS both profile argument forms preserve spaces
+PASS B and C process matching
+PASS explicit main confirmation
+PASS PID reuse invalidates association
+PASS conflicting and failed probes
+PASS pending and hidden windows
+PASS malformed profile
+PASS 27 layout cases including negative coordinates
+PASS read resource names only
+PASS legacy index unchanged
+PASS malformed JSON not overwritten
+PASS mock app-server stdio, unknown secondary, masked identity
+PASS installed CLI initialize + account/read, isolated empty home
+PASS template writes only to newly opted-in instance
+PASS independent root catalogs
+Passed 28 checks.

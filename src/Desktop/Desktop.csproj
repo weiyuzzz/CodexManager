@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+   <TargetFramework>net10.0-windows</TargetFramework>
+   <OutputType>WinExe</OutputType><UseWPF>true</UseWPF>
+   <AssemblyName>CodexManager</AssemblyName>
+   <RootNamespace>Manager</RootNamespace>
+   <ApplicationIcon>Assets/app.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+   <Resource Include="Assets/*.png"/>
+   <ProjectReference Include="../Core/Core.csproj"/>
+   <PackageReference Include="System.Management" Version="10.0.0"/>
+   <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0"/>
+  </ItemGroup>
+</Project>
