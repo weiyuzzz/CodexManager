@@ -41,7 +41,14 @@ public record Area(int X, int Y, int Width, int Height)
     {
         if (count <= 0) return [];
         if (count == 1) return [this];
-        if (mode == 2) return [new(X, Y, Width / 2, Height), .. Enumerable.Range(0, count - 1).Select(i => Cell(1, 2, i, count - 1))];
+        if (mode == 3)
+            return Enumerable.Range(0, count).Select(i => Cell(0, 1, i, count)).ToArray();
+        if (mode == 2)
+        {
+            var first = this with { Width = Width * 3 / 5 };
+            var side = new Area(X + first.Width, Y, Width - first.Width, Height);
+            return [first, .. side.Tile(count - 1, 3)];
+        }
         int cols = mode == 1 ? count : (int)Math.Ceiling(Math.Sqrt(count));
         int rows = (count + cols - 1) / cols;
         return Enumerable.Range(0, count).Select(i => Cell(i % cols, Math.Min(cols, count - i / cols * cols), i / cols, rows)).ToArray();

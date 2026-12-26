@@ -16,10 +16,32 @@ public partial class MainWindow
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ShowInTaskbar = false,
+            WindowStyle = WindowStyle.None,
+            AllowsTransparency = true,
+            FontFamily = this.FontFamily,
             FontSize = 14
         };
-        w.SetResourceReference(BackgroundProperty, "Panel"); w.SetResourceReference(ForegroundProperty, "Ink");
+        w.Background = Brushes.Transparent; w.SetResourceReference(ForegroundProperty, "Ink");
         var grid = new DockPanel { Margin = new Thickness(22) };
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 13) };
+        var dismiss = Btn("", w.Close);
+        dismiss.Style = (Style)FindResource("IconButton");
+        dismiss.Content = Glyph("x");
+        dismiss.ToolTip = "关闭";
+        DockPanel.SetDock(dismiss, Dock.Right);
+        header.Children.Add(dismiss);
+        var caption = new TextBlock
+        {
+            Text = title,
+            FontSize = 19,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        caption.MouseLeftButtonDown += (_, _) => w.DragMove();
+        header.Children.Add(caption);
+        DockPanel.SetDock(header, Dock.Top);
+        grid.Children.Add(header);
         var bottom = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 19, 0, 0) };
         DockPanel.SetDock(bottom, Dock.Bottom); grid.Children.Add(bottom);
         var cancel = Btn(ok == null ? "关闭" : "取消", () => w.Close()); cancel.IsCancel = true; bottom.Children.Add(cancel);
@@ -28,8 +50,20 @@ public partial class MainWindow
             var yes = Btn(ok, () => { apply?.Invoke(); w.DialogResult = true; }); yes.IsDefault = true;
             yes.Style = (Style)FindResource("Primary"); bottom.Children.Add(yes);
         }
-        grid.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = w.MaxHeight - 140 });
-        w.Content = grid; return w;
+        grid.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = w.MaxHeight - 196 });
+        var surface = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            Margin = new Thickness(17),
+            BorderThickness = new Thickness(1),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = .22 },
+            Child = grid
+        };
+        surface.SetResourceReference(Border.BackgroundProperty, "Panel");
+        surface.SetResourceReference(Border.BorderBrushProperty, "Edge");
+        w.Content = surface;
+        w.ContentRendered += (_, _) => Reveal(surface);
+        return w;
     }
     static TextBlock Txt(string s) => new() { Text = s, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 9), LineHeight = 23 };
     bool Ask(string title, string text, string yes) => Box(title, Txt(text), yes).ShowDialog() == true;
@@ -82,6 +116,21 @@ public partial class MainWindow
         }));
         w.ShowDialog();
     }
+    string? ChooseCli(Window owner)
+    {
+        var pick = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择官方 Codex CLI（codex.exe）以查询额度",
+            Filter = "Codex CLI|codex.exe",
+            CheckFileExists = true
+        };
+        if (pick.ShowDialog(owner) != true) return null;
+        if (!Path.GetFileName(pick.FileName).Equals("codex.exe", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("请选择 codex.exe。");
+        Store.Set("cli", pick.FileName);
+        return pick.FileName;
+    }
+
     void Settings()
     {
         var panel = new StackPanel();
@@ -98,11 +147,7 @@ public partial class MainWindow
         panel.Children.Add(Txt("额外功能 · 官方 Codex CLI（可选）\n" + (Store.Get("cli") as string ?? "未配置")));
         panel.Children.Add(Btn("选择 codex.exe", () =>
         {
-            var pick = new Microsoft.Win32.OpenFileDialog { Filter = "Codex CLI|codex.exe", CheckFileExists = true };
-            if (pick.ShowDialog(w) == true && Path.GetFileName(pick.FileName).Equals("codex.exe", StringComparison.OrdinalIgnoreCase))
-            {
-                Store.Set("cli", pick.FileName); w.Close(); Say("已设置 CLI。仅在手动查询时启动。");
-            }
+            if (ChooseCli(w) != null) { w.Close(); Say("已设置 CLI。仅在手动查询时启动。"); }
         }));
         panel.Children.Add(Txt("新版数据库位置\n" + Data + "\n\n关闭管理器不会关闭任何 Codex 实例。"));
         w.ShowDialog();
@@ -133,15 +178,4 @@ public partial class MainWindow
     }
     static byte[] Protect(byte[] b) => System.Security.Cryptography.ProtectedData.Protect(b, null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
     static byte[] Unprotect(byte[] b) => System.Security.Cryptography.ProtectedData.Unprotect(b, null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
-    void ResourcesView(bool mcp)
-    {
-        string s = "只读扫描，默认实例按用户目录下 .codex 检查。\n";
-        foreach (var card in Board.All)
-        {
-            s += "\n" + card.Row.Name + "\n";
-            try { var list = Store.Resources(card.Id, mcp); s += (list.Count == 0 ? "未发现" : string.Join("  ·  ", list)) + "\n"; }
-            catch { s += "无法读取目录或解析配置\n"; }
-        }
-        Info(mcp ? "MCP 服务 · 配置名称" : "Skills 管理 · 已安装技能", s);
-    }
 }

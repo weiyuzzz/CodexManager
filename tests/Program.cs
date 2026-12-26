@@ -82,12 +82,12 @@ try
     Assert(Check("Codex-B", [], null, true).State == State.Starting && Check("Codex-B", [active with { Hwnd = 0 }]).State == State.Background, "pending and hidden windows");
     Assert(Check("Codex-B", [active with { Profile = "" }]).State == State.Unknown, "malformed profile");
     var screen = new Area(-1599, 0, 1599, 901);
-    for (int i = 0; i < 3; i++) for (int n = 1; n < 10; n++)
+    for (int i = 0; i < 4; i++) for (int n = 1; n < 10; n++)
     {
         var tiles = screen.Tile(n, i);
         if (tiles.Length != n || tiles.Sum(t => t.Width * t.Height) != 1599 * 901 || tiles.Any(t => t.X < screen.X || t.X + t.Width > 0 || t.Y < 0 || t.Y + t.Height > 901)) throw new Exception("tile layout");
     }
-    Assert(true, "27 layout cases including negative coordinates");
+    Assert(screen.Tile(2,3)[1].Y==450 && screen.Tile(2,2)[0].Width==959,"36 layout cases including vertical and asymmetric splits");
     Directory.CreateDirectory(dir("Codex-B", "Home/skills/sample"));
     File.WriteAllText(dir("Codex-B", "Home/skills/sample/SKILL.md"), "hello");
     File.WriteAllText(dir("Codex-B", "Home/config.toml"), "[mcp_servers.docs]\ncommand='demo'\n[mcp_servers.docs.env]\nSECRET='hidden'");

@@ -8,6 +8,13 @@
   <SolidColorBrush x:Key="Edge" Color="#E0E7F1"/>
   <SolidColorBrush x:Key="Tint" Color="#EBF3FF"/>
   <SolidColorBrush x:Key="Blue" Color="#2563EB"/>
+  <FontFamily x:Key="Icons">pack://application:,,,/Assets/#lucide</FontFamily>
+  <SolidColorBrush x:Key="Danger" Color="#CE344B"/>
+  <Style x:Key="Symbol" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="FontSize" Value="17"/>
+  </Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Panel}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/><Setter Property="BorderThickness" Value="1"/>
@@ -23,9 +30,46 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-   <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="FontSize" Value="14"/><Setter Property="Height" Value="42"/>
-   <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Sub}"/><Setter Property="Margin" Value="0,2"/>
+  <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
+   <Setter Property="Padding" Value="8,6"/>
+  </Style>
+  <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource Quiet}">
+   <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+   <Setter Property="FontSize" Value="18"/>
+   <Setter Property="Width" Value="35"/><Setter Property="Height" Value="35"/>
+   <Setter Property="Padding" Value="2"/>
+  </Style>
+  <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource Quiet}">
+   <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="FontSize" Value="14"/><Setter Property="Height" Value="43"/>
+   <Setter Property="Foreground" Value="#CBD2DF"/><Setter Property="Margin" Value="0,2"/><Setter Property="Padding" Value="14,0"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#273145"/><Setter Property="Foreground" Value="White"/></Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style TargetType="ContextMenu">
+   <Setter Property="OverridesDefaultStyle" Value="True"/>
+   <Setter Property="HasDropShadow" Value="False"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+    <Border CornerRadius="12" BorderBrush="{DynamicResource Edge}" BorderThickness="1" Margin="10" Background="{DynamicResource Panel}" Padding="6" MinWidth="184">
+     <Border.Effect><DropShadowEffect Opacity=".17" ShadowDepth="2" BlurRadius="14"/></Border.Effect>
+     <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+    </Border>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="MenuItem">
+   <Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+    <Border Name="Face" CornerRadius="6" Background="Transparent" Padding="11,9">
+     <DockPanel><ContentPresenter ContentSource="Icon" Margin="0,0,12,0"/><ContentPresenter ContentSource="Header"/></DockPanel>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource Tint}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".6"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Background" Value="#276AF3"/><Setter Property="BorderBrush" Value="#276AF3"/><Setter Property="Foreground" Value="White"/>

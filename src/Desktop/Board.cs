@@ -24,7 +24,9 @@ public sealed class Card : INotifyPropertyChanged
     public bool Batch { get; private set; }
     public bool Expanded { get; private set; }
     public double Width { get; private set; }
-    public string Color { get; init; } = "#386AF8";
+    public required string Artwork { get; init; }
+    public bool Offline => Live.State == State.Offline;
+    public bool HasQuota => Usage?.First != null || Usage?.Second != null;
     public Quota? Usage { get; private set; }
     public bool Low => Usage?.First?.Left < 20 || Usage?.Second?.Left < 20;
     public string Caption => Usage is { } u ? $"{u.Identity} · {u.Time:HH:mm} 快照" : Row.Primary ? "系统默认实例" : Id;
@@ -40,8 +42,8 @@ public sealed class Card : INotifyPropertyChanged
     public bool Visible => Live.State == State.Visible;
     public bool Enabled => Live.State is State.Visible or State.Offline or State.Confirm;
     public string Light => Visible ? "#0CB081" : Live.State is State.Unknown or State.Confirm ? "#DD861B" : "#8392A8";
-    public string Status => "●  " + (Live.State switch { State.Visible => "运行中", State.Background => "无窗口", State.Starting => "启动中", State.Offline => "未启动", State.Confirm => "待确认", _ => "待检查" });
-    public string Action => Live.State switch { State.Visible => "定位窗口", State.Offline => "▷  启动实例", State.Confirm => "确认归属", State.Background => "检查托盘", State.Starting => "正在启动", _ => "状态未知" };
+    public string Status => (Live.State switch { State.Visible => "运行中", State.Background => "无窗口", State.Starting => "启动中", State.Offline => "未启动", State.Confirm => "待确认", _ => "待检查" });
+    public string Action => Live.State switch { State.Visible => "定位窗口", State.Offline => "启动实例", State.Confirm => "确认归属", State.Background => "检查托盘", State.Starting => "正在启动", _ => "状态未知" };
     public void Sync(Live live, double width, bool batch, bool expanded, Quota? usage)
     {
         if ((Live, Width, Batch, Expanded, Usage) == (live, width, batch, expanded, usage)) return;
@@ -70,14 +72,17 @@ public sealed class Board : INotifyPropertyChanged
         Root = store.Root;
         var rows = store.Read();
         Bin = rows.Where(a => a.Archived).ToList();
-        string[] shades = ["#386AF8", "#814DF2", "#09AA9A", "#F28739", "#EC5486", "#5966D9"];
-        All = rows.Where(a => !a.Archived).Select((a, i) => new Card { Row = a, Color = shades[i % shades.Length] }).ToList();
+        All = rows.Where(a => !a.Archived).Select(a =>
+        {
+            int number = a.Primary ? 0 : int.TryParse(a.Id[6..], out int n) ? n : a.Id[^1] - 'A';
+            return new Card { Row = a, Artwork = $"pack://application:,,,/Assets/wave{number % 3}.jpg" };
+        }).ToList();
         Batch = false;
         PropertyChanged?.Invoke(this, new(nameof(Root)));
     }
     public void Draw(double width)
     {
-        int columns = Compact ? 1 : width >= 950 ? 3 : 2;
+        int columns = width >= 932 ? 3 : width >= 618 ? 2 : 1;
         foreach (var c in All)
         {
             var live = Check(c.Id, Last);

@@ -1,7 +1,6 @@
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Windows.Media.Animation;
@@ -16,6 +15,7 @@ public partial class MainWindow : Window
     readonly List<TextBlock> values = [];
     Catalog Store = null!;
     bool dark, busy, scanning, ready;
+    readonly bool smokeTest;
     string[] undo = [];
     static readonly string[] filters = ["全部", "运行中", "未启动", "低额度"];
     Button? deleteSelection;
@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     }
     public MainWindow(string? smokeData = null)
     {
+        smokeTest = smokeData != null;
         if (smokeData != null) Data = smokeData;
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height; Width = Math.Min(Width, SystemParameters.WorkArea.Width); Height = Math.Min(Height, MaxHeight);
@@ -37,26 +38,12 @@ public partial class MainWindow : Window
         if (saved != null) Store = new(Data, saved);
         DataContext = Board;
         dark = Store.Get("dark") as string == "1"; Theme();
-        foreach (var b in FindNav(this))
-        {
-            var glyph = (b.Tag as string) switch { "home" => "\uE80A", "layout" => "\uE8A9", "quota" => "\uE9D9", "memory" => "\uE8F1", "skills" => "\uE74C", "mcp" => "\uE774", "templates" => "\uE8A5", "scan" => "\uE8B7", "bin" => "\uE74D", "settings" => "\uE713", _ => null };
-            if (glyph == null) continue;
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
-            line.Children.Add(new TextBlock { Text = glyph, FontFamily = new("Segoe MDL2 Assets"), FontSize = 16, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
-            line.Children.Add(new TextBlock { Text = b.Content.ToString() }); b.Content = line;
-        }
-        for (int i = 0; i < filters.Length; i++)
-        {
-            int n = i; var body = new StackPanel(); var value = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 34, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
-            var label = new TextBlock { Text = i == 0 ? "全部实例" : filters[i], Style = (Style)FindResource("Label"), HorizontalAlignment = HorizontalAlignment.Center };
-            body.Children.Add(label); body.Children.Add(value); values.Add(value);
-            var btn = Btn("", () => { Board.Batch = false; Board.Filter = n; Toolbar(); Draw(); });
-            btn.Content = body; btn.Background = btn.BorderBrush = Brushes.Transparent; btn.Padding = new Thickness(2); Stats.Children.Add(btn);
-        }
+        BuildNavigation();
         if (smokeData != null)
         {
             Store.Create("测试 B"); Store.Create("测试 C");
-            Board.Last = [];
+            Board.Confirmed = new Client(100, 100, 100, null);
+            Board.Last = [Board.Confirmed, new Client(101, 101, 101, Path.Combine(Store.Root, "Codex-B", "Profile"))];
             ready = true; Reload();
             return;
         }
@@ -64,7 +51,7 @@ public partial class MainWindow : Window
         timer.Tick += async (_, _) => await Poll();
         Loaded += async (_, _) =>
         {
-            Say("首次使用可通过「接入已有实例」登记旧目录。额度需手动查询。");
+            Say("正在检查本机实例…");
             timer.Start(); await Poll();
             if (Store.Get("intro") is null)
             {
@@ -81,8 +68,14 @@ public partial class MainWindow : Window
         Board.All[0].Selected = true;
         if (deleteSelection?.IsEnabled != false) throw new InvalidOperationException("主实例保护异常");
         Board.All[1].Selected = true;
-        if (deleteSelection?.IsEnabled != true || Board.Cards.Count != 3 || Art.ImageSource.Width <= 0)
+        if (deleteSelection?.IsEnabled != true || Board.Cards.Count != 3 || Presets.Children.Count == 0)
             throw new InvalidOperationException("界面资源或实例选择异常");
+        if (!((FontFamily)FindResource("Icons")).GetTypefaces().Any(t => t.TryGetGlyphTypeface(out var font) && font.CharacterToGlyphMap.ContainsKey(Glyph("terminal")[0])))
+            throw new InvalidOperationException("未找到内置图标");
+        ChangePage("skills");
+        if (LibraryPage.Visibility != Visibility.Visible || LibraryTable.Children.Count == 0)
+            throw new InvalidOperationException("资源页面未加载");
+        ChangePage("home");
         var sample = System.Text.Encoding.UTF8.GetBytes("test");
         if (!sample.SequenceEqual(Unprotect(Protect(sample)))) throw new InvalidOperationException("DPAPI roundtrip");
         UpdateLayout();
@@ -97,8 +90,8 @@ public partial class MainWindow : Window
         string[] keys = ["Bg", "Panel", "Ink", "Sub", "Edge", "Tint", "Blue"];
         string[] colors = dark ? ["#10151E", "#192231", "#F2F5FF", "#B9C5DB", "#303E52", "#203B65", "#83B0FF"] : ["#F6F8FC", "#FFFFFF", "#162237", "#637087", "#E0E7F1", "#EBF3FF", "#2563EB"];
         for (int i = 0; i < keys.Length; i++) Application.Current.Resources[keys[i]] = BrushOf(colors[i]);
-        Hero.Background = BrushOf(dark ? "#1C3049" : "#EDF5FF");
-        Art.ImageSource = new BitmapImage(new Uri("pack://application:,,,/Assets/" + (dark ? "night" : "scene") + ".png"));
+        Application.Current.Resources["Danger"] = BrushOf(dark ? "#FF8997" : "#C62B45");
+        ThemeButton.Content = Glyph(dark ? "sun" : "moon");
     }
     static SolidColorBrush BrushOf(string s) => new((Color)ColorConverter.ConvertFromString(s));
     void Guard(Action a) { try { a(); } catch (Exception ex) { Fail(ex); } }
@@ -115,60 +108,95 @@ public partial class MainWindow : Window
     }
     void Say(string s) { Status.Text = s; Reveal(Status); }
     void Resize(object s, SizeChangedEventArgs e) => Draw();
+    void ViewportChanged(object s, ScrollChangedEventArgs e)
+    {
+        if (e.ViewportWidthChange != 0) Draw();
+    }
     void Draw()
     {
         if (!ready) return;
-        Board.Draw(Scroller.ActualWidth - 18); UpdateDelete();
+        Board.Draw(Scroller.ViewportWidth > 0 ? Scroller.ViewportWidth : Scroller.ActualWidth - 18); UpdateDelete();
         for (int i = 0; i < values.Count; i++)
         {
             string value = Board.All.Count(a => Board.Match(a, i)).ToString();
             if (values[i].Text != value) { values[i].Text = value; Reveal(values[i]); }
         }
+        RefreshLayout();
         None.Visibility = Board.Cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     void Reload()
     {
         Board.Reload(Store);
-        foreach (var card in Board.All) card.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Card.Selected)) UpdateDelete(); };
+        foreach (var card in Board.All) card.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Card.Selected)) { UpdateDelete(); RefreshLayout(); } };
         Toolbar(); Draw();
+        if (page != "home") ReadLibrary();
     }
     void Reset() { Board.Filter = 0; Board.Batch = false; Search.Clear(); Toolbar(); Draw(); }
     void SearchChanged(object sender, TextChangedEventArgs e)
     {
         if (!ready) return;
-        Board.Query = Search.Text.Trim(); Hint.Visibility = Search.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        Hint.Visibility = Search.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (page != "home") { RenderLibrary(); return; }
+        Board.Query = Search.Text.Trim();
         Draw();
     }
     void Keys(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) { Search.Focus(); Search.SelectAll(); e.Handled = true; }
-        if (e.Key == Key.Escape) Reset();
-        if (e.Key == Key.F5) _ = Poll(true);
+        if (e.Key == Key.Escape)
+        {
+            if (Search.Text.Length > 0) Search.Clear();
+            else if (page != "home") ChangePage("home");
+            else Reset();
+        }
+        if (e.Key == Key.F5) RefreshPage();
     }
     void Toolbar()
     {
-        deleteSelection = null; Filters.Children.Clear(); Actions.Children.Clear();
+        values.Clear(); deleteSelection = null; Filters.Children.Clear(); Actions.Children.Clear();
         if (Board.Batch)
         {
             Filters.Children.Add(Btn("全选当前", () => { bool v = Board.Cards.Any(a => !a.Selected); foreach (var a in Board.Cards) a.Select(v); }));
             Actions.Children.Add(Btn("批量启动", () => _ = Run("start", Board.Targets)));
             Actions.Children.Add(Btn("排列窗口", LayoutMenu));
             Actions.Children.Add(Btn("关闭窗口", () => _ = Run("close", Board.Targets)));
-            var del = Btn("删除所选", () => _ = Run("delete", Board.Targets)); del.Foreground = Brushes.IndianRed; Actions.Children.Add(del); deleteSelection = del; UpdateDelete();
+            var del = Btn("删除所选", () => _ = Run("delete", Board.Targets)); del.SetResourceReference(ForegroundProperty, "Danger"); Actions.Children.Add(del); deleteSelection = del; UpdateDelete();
             Actions.Children.Add(Btn("完成", Reset)); return;
         }
         for (int i = 0; i < filters.Length; i++)
         {
             var n = i;
-            var b = Btn(filters[i], () => { Board.Filter = n; Toolbar(); Draw(); }); b.Padding = new Thickness(10, 7, 10, 7);
-            b.BorderBrush = Brushes.Transparent; b.Background = Brushes.Transparent;
-            b.SetResourceReference(ForegroundProperty, i == Board.Filter ? "Blue" : "Sub");
-            if (i == Board.Filter) { b.SetResourceReference(BackgroundProperty, "Tint"); b.FontWeight = FontWeights.Bold; }
+            var b = Btn("", () => { Board.Filter = n; Toolbar(); Draw(); });
+            b.Padding = new Thickness(10, 7, 10, 7);
+            b.Style = (Style)FindResource("Quiet");
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = filters[i], FontSize = 14 });
+            var number = new TextBlock
+            {
+                Text = Board.All.Count(c => Board.Match(c, n)).ToString(),
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 13,
+                Margin = new Thickness(7, 0, 0, 0)
+            };
+            row.Children.Add(number);
+            values.Add(number);
+            b.Content = row;
+            if (i == Board.Filter)
+            {
+                b.SetResourceReference(BackgroundProperty, "Tint"); b.SetResourceReference(ForegroundProperty, "Blue");
+                b.FontWeight = FontWeights.SemiBold;
+            }
             Filters.Children.Add(b);
         }
-        Actions.Children.Add(Btn("批量操作", () => { Board.Batch = true; foreach (var c in Board.All) c.Select(false); Toolbar(); Draw(); }));
-        Actions.Children.Add(Btn("排列窗口", LayoutMenu));
-        Actions.Children.Add(Btn(Board.Compact ? "展开卡片" : "紧凑视图", () => { Board.Compact = !Board.Compact; Draw(); Toolbar(); }));
+        Actions.Children.Add(CommandButton("square-check", "批量操作", () =>
+        {
+            foreach (var c in Board.All) c.Select(false);
+            Board.Batch = true; Toolbar(); Draw();
+        }));
+        Actions.Children.Add(CommandButton(Board.Compact ? "layout-grid" : "list", Board.Compact ? "展开卡片" : "紧凑视图", () =>
+        {
+            Board.Compact = !Board.Compact; Draw(); Toolbar();
+        }));
     }
     async Task Poll(bool manual = false)
     {
@@ -177,7 +205,7 @@ public partial class MainWindow : Window
         try
         {
             Board.Last = await Task.Run(Windows.Scan); Draw();
-            if (manual || Status.Text.StartsWith("进程查询失败")) Say($"已刷新运行状态　{DateTime.Now:T}");
+            if (manual || Status.Text.StartsWith("进程查询失败") || Status.Text.StartsWith("正在检查")) Say($"已刷新运行状态　{DateTime.Now:T}");
         }
         catch (Exception e) { Board.Last = null; Draw(); Say("进程查询失败，已暂停窗口控制。" + e.Message); }
         finally { scanning = false; }
@@ -187,46 +215,55 @@ public partial class MainWindow : Window
         if (busy) { Say("请等待当前操作完成"); return; }
         switch (((Button)sender).Tag)
         {
-            case "home": Reset(); break;
+            case "home": ChangePage("home"); break;
             case "layout": LayoutMenu(); break;
             case "theme": dark = !dark; Store.Set("dark", dark ? "1" : "0"); Theme(); break;
-            case "refresh": _ = Poll(true); break;
+            case "refresh": RefreshPage(); break;
             case "create": ChangeName(); break;
             case "bin": Bin(); break;
             case "settings": Settings(); break;
             case "templates": EditTemplate(); break;
             case "memory": Memory(); break;
             case "scan": Discover(); break;
-            case "skills": ResourcesView(false); break;
-            case "mcp": ResourcesView(true); break;
+            case "skills": ChangePage("skills"); break;
+            case "mcp": ChangePage("mcp"); break;
             case "quota": QuotaMenu(); break;
         }
     });
     void LayoutMenu()
     {
-        var rows = Board.Targets.Where(a => a.Visible).ToList();
-        if (rows.Count == 0) { Info("窗口布局", "当前范围内没有可排列的窗口。请先启动实例并确认窗口归属。"); return; }
-        var panel = new StackPanel(); panel.Children.Add(Txt("将以下窗口放到管理器所在显示器，未选中的窗口保持原位。\n" + string.Join("、", rows.Select(a => a.Row.Name))));
-        var w = Box("窗口布局", panel);
-        string[] options = ["自动平铺", "左右分栏", "左主右辅"];
-        for (int i = 0; i < 3; i++) { int mode = i; panel.Children.Add(Btn(options[i], () => { w.Close(); _ = Run("layout", rows, mode); })); }
-        w.ShowDialog();
+        if (page != "home") ChangePage("home");
+        LayoutArea.BringIntoView();
+        if (ApplyLayout.IsEnabled) ApplyLayout.Focus();
+        Reveal(LayoutArea);
     }
+    void ReadQuota(object sender, RoutedEventArgs e) => _ = Query((Card)((Button)sender).DataContext);
     void More(object sender, RoutedEventArgs args)
     {
         if (busy) return;
-        var b = (Button)sender; var c = (Card)b.DataContext;
-        ContextMenu menu = new() { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        void Add(string t, Action? act)
+        var b = (Button)sender;
+        var c = (Card)b.DataContext;
+        var menu = new ContextMenu
         {
-            MenuItem it = new() { Header = t, IsEnabled = act != null }; it.Click += (_, _) => Guard(() => { if (!busy) act?.Invoke(); }); menu.Items.Add(it);
+            PlacementTarget = b,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            HorizontalOffset = -155,
+            VerticalOffset = -7
+        };
+        void Add(string symbol, string title, Action? action, bool danger = false)
+        {
+            var entry = new MenuItem { Header = title, Icon = Symbol(symbol, 16), IsEnabled = action != null };
+            if (danger) entry.SetResourceReference(ForegroundProperty, "Danger");
+            entry.Click += (_, _) => Guard(() => { if (!busy) action?.Invoke(); });
+            menu.Items.Add(entry);
         }
-        Add("查询额度", () => _ = Query(c)); Add("重命名", () => ChangeName(c));
-        Add("打开目录", () => Process.Start(new ProcessStartInfo(c.Row.Primary ? Store.Home(c.Id) : Store.Folder(c.Id)) { UseShellExecute = true }));
-        Add("实例详情", () => Info(c.Row.Name, c.Caption + "\n" + c.Status + "\n" + Store.Home(c.Id) + "\n" + c.Tip));
+        Add("gauge", "查询额度", () => _ = Query(c));
+        Add("pencil", "重命名", () => ChangeName(c));
+        Add("folder-open", "打开目录", () => Process.Start(new ProcessStartInfo(c.Row.Primary ? Store.Home(c.Id) : Store.Folder(c.Id)) { UseShellExecute = true }));
+        Add("info", "实例详情", () => Info(c.Row.Name, c.Caption + "\n" + c.Status + "\n" + Store.Home(c.Id) + "\n" + c.Tip));
         menu.Items.Add(new Separator());
-        if (c.Row.Primary) Add("主账号不可删除", null);
-        else Add("删除实例", () => _ = Run("delete", [c]));
+        if (c.Row.Primary) Add("lock-keyhole", "主账号受保护", null);
+        else Add("trash-2", "移至回收站", () => _ = Run("delete", [c]), true);
         menu.IsOpen = true;
     }
     void Act(object sender, RoutedEventArgs args)
@@ -310,7 +347,12 @@ public partial class MainWindow : Window
         busy = true;
         try
         {
-            if (Store.Get("cli") is not string exe || !File.Exists(exe)) { Settings(); return; }
+            string? exe = Store.Get("cli") as string;
+            if (!File.Exists(exe))
+            {
+                exe = ChooseCli(this);
+                if (exe == null) return;
+            }
             if (!Ask("确认查询 " + c.Row.Name, "使用所选 CLI 临时启动 app-server，通过标准输入输出读取账号与额度。CLI 会读取本地配置，请确保目录和客户端可信。\n" + exe + "\n" + Store.Home(c.Id) + "\n\n结果对应 CLI 当前身份，请与桌面登录身份核对。", "查询")) return;
             Say("查询中…"); Board.Usage.Remove(c.Id); Draw();
             var p = Store.Launch(c.Id, exe, true);

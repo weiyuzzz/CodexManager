@@ -18,7 +18,7 @@ PASS PID reuse invalidates association
 PASS conflicting and failed probes
 PASS pending and hidden windows
 PASS malformed profile
-PASS 27 layout cases including negative coordinates
+PASS 36 layout cases including vertical and asymmetric splits
 PASS read resource names only
 PASS legacy index unchanged
 PASS malformed JSON not overwritten
