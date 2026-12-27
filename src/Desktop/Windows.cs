@@ -38,28 +38,6 @@ internal static class Windows
     internal static bool IsDesktop(string path) => Path.IsPathFullyQualified(path) &&
         File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "resources", "app.asar"));
 
-    internal static string? FindCli(List<Client>? clients)
-    {
-        foreach (var client in clients ?? [])
-        {
-            try
-            {
-                using var process = Process.GetProcessById(client.Pid);
-                if (process.StartTime.ToUniversalTime().Ticks != client.Started ||
-                    process.MainModule?.FileName is not string app) continue;
-                var bundled = Path.Combine(Path.GetDirectoryName(app)!, "resources", "codex.exe");
-                if (File.Exists(bundled)) return bundled;
-            }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        }
-        string npm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm", "node_modules", "@openai", "codex");
-        foreach (string dir in new[] { npm, Path.Combine(npm, "node_modules", "@openai", "codex-win32-x64") })
-        {
-            string exe = Path.Combine(dir, "vendor", "x86_64-pc-windows-msvc", "codex", "codex.exe");
-            if (File.Exists(exe)) return exe;
-        }
-        return null;
-    }
     public static List<Client> Scan()
     {
         using var self = Process.GetCurrentProcess();

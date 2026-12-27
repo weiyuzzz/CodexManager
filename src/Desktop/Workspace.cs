@@ -6,6 +6,7 @@ namespace Manager;
 public partial class MainWindow
 {
     string page = "home";
+    bool IsLibrary => page is "skills" or "mcp";
     readonly Dictionary<string, Button> navigation = [];
     readonly Dictionary<string, HashSet<string>?> library = [];
     string? source;
@@ -108,19 +109,25 @@ public partial class MainWindow
 
     void ChangePage(string next)
     {
+        bool keepTargets = next == "layout" && !IsLibrary;
         page = next;
-        bool home = page == "home";
-        Heading.Text = page switch { "skills" => "Skills 管理", "mcp" => "MCP 服务", _ => "实例管理" };
+        bool home = !IsLibrary;
+        if (home)
+        {
+            InstanceSections.Children.Remove(LayoutArea);
+            InstanceSections.Children.Insert(page == "layout" ? 0 : InstanceSections.Children.Count, LayoutArea);
+        }
+        Heading.Text = page switch { "layout" => "窗口布局", "skills" => "Skills 管理", "mcp" => "MCP 服务", _ => "实例管理" };
         Hint.Text = page switch { "skills" => "搜索技能", "mcp" => "搜索服务", _ => "搜索实例" };
         HomePage.Visibility = CreateButton.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         LibraryPage.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
         HighlightPage();
-        Search.Clear();
+        if (!keepTargets) Search.Clear();
         source = null;
         differences = false;
         if (home)
         {
-            Reset();
+            if (!keepTargets) Reset();
             Scroller.ScrollToTop();
             Reveal(HomePage);
         }
@@ -133,7 +140,7 @@ public partial class MainWindow
 
     void RefreshPage()
     {
-        if (page == "home") _ = Poll(true);
+        if (!IsLibrary) _ = Poll(true);
         else ReadLibrary();
     }
 
@@ -265,6 +272,12 @@ public partial class MainWindow
         Targets.Text = rows.Count == 0 ? "当前没有可排列的窗口" : $"{rows.Count} 个窗口  ·  " + string.Join("、", rows.Select(x => x.Row.Name));
         if (hint.Length > 0) Targets.Text += "　" + hint;
         Targets.ToolTip = Targets.Text;
+        LayoutFeedback.Text = rows.Count switch
+        {
+            0 => hint.Length > 0 ? hint : "请先打开 Codex 窗口，并检查搜索和筛选条件。",
+            1 => "当前仅有一个可控窗口。要分栏，请再打开或选择一个窗口。",
+            _ => "点击下方布局立即排列窗口，使用管理器所在显示器的工作区。"
+        };
         ApplyLayout.IsEnabled = rows.Count > 0;
         ApplyLayout.Content = rows.Count == 1 ? "铺满工作区" : "应用布局";
         Presets.Visibility = rows.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -295,7 +308,8 @@ public partial class MainWindow
             Canvas.SetTop(block, area.Y / 10d);
             sample.Children.Add(block);
         }
-        var button = Btn(title, () => { layoutMode = mode; RefreshLayout(); });
+        var button = Btn(title, () => ApplyPreset(mode));
+        button.ToolTip = "立即应用" + title;
         button.Margin = new Thickness(5, 0, 5, 0);
         button.Padding = new Thickness(4, 16, 4, 16);
         button.Content = Line(sample, title);
@@ -308,9 +322,17 @@ public partial class MainWindow
         Presets.Children.Add(button);
     }
 
-    void Arrange(object sender, RoutedEventArgs e)
+    void Arrange(object sender, RoutedEventArgs e) => ApplyPreset(layoutMode);
+
+    void ApplyPreset(int mode)
     {
+        if (busy) { Say("请等待当前操作完成"); return; }
         var rows = Board.Targets.Where(a => a.Visible).ToList();
-        if (rows.Count > 0) _ = Run("layout", rows, layoutMode);
+        if (rows.Count == 0) { Say("没有可排列的窗口"); return; }
+        layoutMode = mode;
+        RefreshLayout();
+        LayoutFeedback.Text = $"正在排列 {rows.Count} 个窗口…";
+        Say(LayoutFeedback.Text);
+        _ = Run("layout", rows, mode);
     }
 }

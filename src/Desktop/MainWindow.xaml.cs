@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         smokeTest = smokeData != null;
         if (smokeData != null) Data = smokeData;
         InitializeComponent();
+        VersionLabel.Text = "v" + typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
         MaxHeight = SystemParameters.WorkArea.Height; Width = Math.Min(Width, SystemParameters.WorkArea.Width); Height = Math.Min(Height, MaxHeight);
         const string legacy = @"D:\Codex-Instances";
         string root = Directory.Exists(legacy) ? legacy : Path.Combine(Data, "Instances");
@@ -61,6 +62,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) => timer.Stop();
     }
+    readonly List<(int Pid, Area Area)> testMoves = [];
     internal void CheckRender()
     {
         UpdateLayout();
@@ -72,6 +74,14 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("界面资源或实例选择异常");
         if (!((FontFamily)FindResource("Icons")).GetTypefaces().Any(t => t.TryGetGlyphTypeface(out var font) && font.CharacterToGlyphMap.ContainsKey(Glyph("terminal")[0])))
             throw new InvalidOperationException("未找到内置图标");
+        navigation["layout"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (page != "layout" || InstanceSections.Children[0] != LayoutArea || Board.Targets.Count != 2)
+            throw new InvalidOperationException("布局导航或批量选择异常");
+        ((Button)Presets.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!testMoves.SequenceEqual([(100, new Area(0, 0, 1600, 450)), (101, new Area(0, 450, 1600, 450))]))
+            throw new InvalidOperationException("点击上下分栏没有直接执行");
+        ApplyLayout.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (testMoves.Count != 4) throw new InvalidOperationException("重新应用布局失败");
         ChangePage("skills");
         if (LibraryPage.Visibility != Visibility.Visible || LibraryTable.Children.Count == 0)
             throw new InvalidOperationException("资源页面未加载");
@@ -129,14 +139,14 @@ public partial class MainWindow : Window
         Board.Reload(Store);
         foreach (var card in Board.All) card.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Card.Selected)) { UpdateDelete(); RefreshLayout(); } };
         Toolbar(); Draw();
-        if (page != "home") ReadLibrary();
+        if (IsLibrary) ReadLibrary();
     }
     void Reset() { Board.Filter = 0; Board.Batch = false; Search.Clear(); Toolbar(); Draw(); }
     void SearchChanged(object sender, TextChangedEventArgs e)
     {
         if (!ready) return;
         Hint.Visibility = Search.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (page != "home") { RenderLibrary(); return; }
+        if (IsLibrary) { RenderLibrary(); return; }
         Board.Query = Search.Text.Trim();
         Draw();
     }
@@ -232,9 +242,9 @@ public partial class MainWindow : Window
     });
     void LayoutMenu()
     {
-        if (page != "home") ChangePage("home");
-        LayoutArea.BringIntoView();
-        if (ApplyLayout.IsEnabled) ApplyLayout.Focus();
+        ChangePage("layout");
+        Say(Targets.Text);
+        if (!smokeTest) _ = Poll();
         Reveal(LayoutArea);
     }
     void ReadQuota(object sender, RoutedEventArgs e) => _ = Query((Card)((Button)sender).DataContext);
@@ -295,7 +305,8 @@ public partial class MainWindow : Window
                 if (!Ask("确认默认实例归属", $"检测到无独立 Profile 参数的客户端。请核实这是主账号窗口。\n\n{Windows.Title(candidate)}\nPID {candidate.Pid}\n\n本次确认仅对该进程有效。", "确认归属")) return;
             }
             while (scanning) await Task.Delay(60);
-            var scan = await Task.Run(Windows.Scan); Board.Last = scan;
+            var scan = smokeTest ? Board.Last! : await Task.Run(Windows.Scan);
+            Board.Last = scan;
             var checks = requested.Select(x => (x.Card, x.Before, Now: Board.Check(x.Card.Id, scan))).ToList();
             if (checks.Any(x => x.Before != x.Now)) throw new IOException("实例状态已变化，已停止操作。请重新检查。");
             if (op == "delete")
@@ -305,7 +316,8 @@ public partial class MainWindow : Window
                 foreach (var id in undo) Board.Usage.Remove(id);
                 Undo.Visibility = Visibility.Visible; Reload(); Reset(); Say($"已移入回收站　{undo.Length} 个实例"); return;
             }
-            var tiles = op == "layout" ? Windows.Screen(new WindowInteropHelper(this).Handle).Tile(checks.Count, mode) : [];
+            var tiles = op == "layout" ? (smokeTest ? new Area(0, 0, 1600, 900) :
+                Windows.Screen(new WindowInteropHelper(this).Handle)).Tile(checks.Count, mode) : [];
             List<string> notices = []; int i = 0;
             foreach (var (c, before, now) in checks)
             {
@@ -319,13 +331,31 @@ public partial class MainWindow : Window
                         case "confirm": Board.Confirmed = now.Client; break;
                         case "focus": if (!Windows.Focus(now.Client!)) notices.Add("Windows 未允许置前，请查看任务栏"); break;
                         case "close": Windows.Close(now.Client!); break;
-                        case "layout": await Windows.Place(now.Client!, tiles[i]); break;
+                        case "layout":
+                            if (smokeTest) testMoves.Add((now.Client!.Pid, tiles[i]));
+                            else await Windows.Place(now.Client!, tiles[i]);
+                            break;
                     }
                 }
                 catch (Exception ex) { notices.Add(c.Row.Name + "　" + ex.Message); }
                 i++;
             }
-            Say(notices.Count > 0 ? string.Join("；", notices) : op switch { "confirm" => "已关联默认实例", "start" => "已发送启动请求", "close" => "已请求关闭。请检查客户端是否仍驻留托盘。", "layout" => "已核对窗口位置和大小", _ => "已请求定位窗口" });
+            if (op == "layout")
+            {
+                string result = notices.Count == 0 ? $"已排列 {checks.Count} 个窗口　{names}" :
+                    $"已排列 {checks.Count - notices.Count}/{checks.Count} 个窗口。 " + string.Join("；", notices);
+                LayoutFeedback.Text = result;
+                Say(result);
+                if (notices.Count == 0 && !smokeTest && !Windows.Focus(checks[0].Now.Client!))
+                    Say(result + "。Windows 未允许置前，请查看任务栏。");
+                return;
+            }
+            Say(notices.Count > 0 ? string.Join("；", notices) : op switch { "confirm" => "已关联默认实例", "start" => "已发送启动请求", "close" => "已请求关闭。请检查客户端是否仍驻留托盘。", _ => "已请求定位窗口" });
+        }
+        catch (Exception ex) when (op == "layout")
+        {
+            LayoutFeedback.Text = "排列未完成：" + ex.Message;
+            Say(LayoutFeedback.Text);
         }
         catch (Exception ex) { Fail(ex); }
         finally { busy = false; Draw(); }
@@ -349,17 +379,14 @@ public partial class MainWindow : Window
         try
         {
             home = Store.Home(c.Id);
-            string? exe = Store.Get("cli") as string;
-            if (!File.Exists(exe))
-            {
-                exe = Windows.FindCli(Board.Last) ?? ChooseCli(this);
-                if (exe == null) return;
-            }
-            if (Windows.IsDesktop(exe)) throw new InvalidOperationException("所选的是桌面程序，请在系统设置选择 resources 目录中的原生 codex.exe。");
-            if (!Ask("确认查询 " + c.Row.Name, "请核对下方 CLI 路径和实例目录。确认后临时启动 app-server，通过标准输入输出读取账号与额度。CLI 会读取本地配置，请确保目录和客户端可信。\n" + exe + "\n" + home + "\n\n结果对应 CLI 当前身份，请与桌面登录身份核对。", "查询")) return;
+            string? configured = Store.Get("cli") as string;
+            string npm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm", "node_modules", "@openai", "codex");
             Say("查询中…"); Board.Usage.Remove(c.Id); Draw();
-            var p = Store.Launch(c.Id, exe, true);
-            var q = await Task.Run(() => Quota.Query(p)); Board.Usage[c.Id] = q; Draw();
+            var catalog = Store;
+            var q = await Task.Run(() => QuotaCli.Read(
+                QuotaCli.Candidates(configured, AppContext.BaseDirectory, npm).Where(path => !Windows.IsDesktop(path)),
+                path => Quota.Query(catalog.Launch(c.Id, path, true))));
+            Board.Usage[c.Id] = q; Draw();
             Say($"{c.Row.Name}  {q.Identity}　{c.Label1} {c.Percent1}　{c.Label2} {c.Percent2}。请核对 CLI 身份。");
         }
         catch (Exception e)
@@ -367,11 +394,11 @@ public partial class MainWindow : Window
             string detail = e switch
             {
                 OperationCanceledException => "查询超时，请检查网络或代理设置。",
-                InvalidOperationException { Message: "此目录尚未登录" } => "该实例的 CLI 尚未登录。请在下方 CODEX_HOME 对应的环境中使用 ChatGPT 登录。",
+                InvalidOperationException { Message: "此目录尚未登录" } => "该实例的 CLI 尚未登录。请使用 ChatGPT 登录对应的 CODEX_HOME。",
                 _ => e.Message
             };
-            Say("未获取额度：" + detail);
-            MessageBox.Show(this, detail + "\n\n" + home, c.Row.Name + " · 未获取额度", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Say($"{c.Row.Name} 未获取额度：{detail}　{home}");
+
         }
         finally { busy = false; }
     }

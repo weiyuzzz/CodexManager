@@ -109,6 +109,34 @@ try
     if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet") cli.ArgumentList.Insert(0, Assembly.GetExecutingAssembly().Location);
     var quota = await Quota.Query(cli);
     Assert(quota.Identity == "de***@work.test" && quota.First?.Left == 19 && quota.First.Minutes == 300 && quota.Second == null, "mock app-server stdio, unknown secondary, masked identity");
+    Assert(QuotaCli.ProtectedPackage(@"C:\Program Files\WindowsApps\OpenAI.Codex_123\app\resources\codex.exe"),
+        "skip WindowsApps package binaries");
+    string npm = Path.Combine(tmp.FullName, "npm");
+    string native = Path.Combine(npm, "vendor", "x86_64-pc-windows-msvc", "bin", "codex.exe");
+    Directory.CreateDirectory(Path.GetDirectoryName(native)!);
+    File.WriteAllText(native, "");
+    Assert(QuotaCli.Candidates(null, tmp.FullName, npm).Single() == native, "discover npm native bin layout");
+    int attempts = 0;
+    var recovered = await QuotaCli.Read(["denied", "denied", native], path =>
+    {
+        attempts++;
+        if (path != native) throw new System.ComponentModel.Win32Exception(5);
+        return Task.FromResult(quota);
+    });
+    Assert(attempts == 2 && recovered == quota, "access denied falls back once per distinct executable");
+    attempts = 0;
+    try
+    {
+        await QuotaCli.Read(["first", "second"], path =>
+        {
+            attempts++;
+            throw new InvalidOperationException("login");
+        });
+    }
+    catch (InvalidOperationException e) when (e.Message == "login") { Assert(attempts == 1, "never retry an account error with another CLI"); }
+    var bundle = Directory.CreateDirectory(Path.Combine(tmp.FullName, "cli"));
+    File.WriteAllText(Path.Combine(bundle.FullName, "codex.exe"), "invalid");
+    Refuse(() => QuotaCli.Candidates(null, tmp.FullName, npm).ToList(), "reject modified bundled CLI");
     if (args.Length == 2 && args[0] == "--empty-cli")
     {
         var real = store.Launch(extra.Id, args[1], true);

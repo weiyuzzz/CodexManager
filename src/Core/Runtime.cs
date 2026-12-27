@@ -132,7 +132,7 @@ public record Quota(string Identity, Limit? First, Limit? Second, DateTimeOffset
         try
         {
             p.StandardInput.AutoFlush = true;
-            await Call(1, "initialize", new { clientInfo = new { name = "codex_manager", title = "Codex Manager", version = "0.1.2" } });
+            await Call(1, "initialize", new { clientInfo = new { name = "codex_manager", title = "Codex Manager", version = typeof(Quota).Assembly.GetName().Version?.ToString(3) } });
             await Send(new { method = "initialized" });
             var identity = await Call(2, "account/read", new { refreshToken = false });
             var account = identity.GetProperty("account");

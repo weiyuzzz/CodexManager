@@ -29,7 +29,7 @@
       <StackPanel Orientation="Horizontal">
        <TextBlock Style="{StaticResource Symbol}" Foreground="#9AA9C0" Text="&#57629;"/>
        <TextBlock Foreground="#CAD1DF" Margin="12,0,16,0" Text="本地工作区"/>
-       <TextBlock Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center" Text="v0.1.1"/>
+       <TextBlock Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center" x:Name="VersionLabel"/>
       </StackPanel>
      </Border>
     </StackPanel>
@@ -81,7 +81,7 @@
       </Grid>
      </Border>
      <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="Scroller" SizeChanged="Resize" ScrollChanged="ViewportChanged">
-      <StackPanel>
+      <StackPanel x:Name="InstanceSections">
        <TextBlock x:Name="None" HorizontalAlignment="Center" Margin="0,48" Style="{StaticResource Label}" Text="没有符合条件的实例"/>
        <ItemsControl x:Name="Instances" ItemsSource="{Binding Cards}">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -180,6 +180,7 @@
           <TextBlock Text="窗口布局" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold" Margin="9,0,13,0"/>
           <TextBlock x:Name="Targets" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
          </DockPanel>
+         <TextBlock x:Name="LayoutFeedback" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource Sub}"/>
          <UniformGrid x:Name="Presets" Rows="1" Margin="-5,16,-5,0"/>
         </StackPanel>
        </Border>

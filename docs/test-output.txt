@@ -28,7 +28,12 @@ PASS fallback to legacy weekly window
 PASS missing windows are not successful reads
 PASS do not mix in unrelated model limits
 PASS mock app-server stdio, unknown secondary, masked identity
+PASS skip WindowsApps package binaries
+PASS discover npm native bin layout
+PASS access denied falls back once per distinct executable
+PASS never retry an account error with another CLI
+PASS reject modified bundled CLI
 PASS installed CLI initialize + account/read, isolated empty home
 PASS template writes only to newly opted-in instance
 PASS independent root catalogs
-Passed 33 checks.
+Passed 38 checks.
