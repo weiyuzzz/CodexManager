@@ -22,8 +22,13 @@ PASS 36 layout cases including vertical and asymmetric splits
 PASS read resource names only
 PASS legacy index unchanged
 PASS malformed JSON not overwritten
+PASS verify moved windows with rounding tolerance
+PASS prefer Codex bucket and retain exhausted weekly limit
+PASS fallback to legacy weekly window
+PASS missing windows are not successful reads
+PASS do not mix in unrelated model limits
 PASS mock app-server stdio, unknown secondary, masked identity
 PASS installed CLI initialize + account/read, isolated empty home
 PASS template writes only to newly opted-in instance
 PASS independent root catalogs
-Passed 28 checks.
+Passed 33 checks.

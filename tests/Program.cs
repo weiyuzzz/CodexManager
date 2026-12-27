@@ -95,6 +95,16 @@ try
     Assert(File.ReadAllText(index) == original, "legacy index unchanged");
     File.WriteAllText(index, "{");
     Refuse(() => store.Scan(), "malformed JSON not overwritten");
+    Assert(screen.Matches(screen with { X = screen.X + 1 }) &&
+        !screen.Matches(screen with { Width = screen.Width + 50 }) &&
+        !screen.Matches(screen with { Y = 30 }), "verify moved windows with rounding tolerance");
+    Quota Parse(string json) => Quota.Parse(JsonSerializer.Deserialize<JsonElement>("""{"account":{"email":null}}"""),
+        JsonSerializer.Deserialize<JsonElement>(json));
+    var buckets = Parse("""{"rateLimits":{"primary":{"usedPercent":1}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":21,"windowDurationMins":300},"secondary":{"usedPercent":100,"windowDurationMins":10080}}}}""");
+    Assert(buckets.First?.Left == 79 && buckets.Second?.Left == 0 && buckets.Second.Minutes == 10080, "prefer Codex bucket and retain exhausted weekly limit");
+    Assert(Parse("""{"rateLimitsByLimitId":{"codex":null},"rateLimits":{"secondary":{"usedPercent":0}}}""").Second?.Left == 100, "fallback to legacy weekly window");
+    Refuse(() => Parse("""{"rateLimits":{"primary":null,"secondary":null}}"""), "missing windows are not successful reads");
+    Refuse(() => Parse("""{"rateLimits":{"limitId":"other","primary":{"usedPercent":5}}}"""), "do not mix in unrelated model limits");
     var cli = store.Launch("Codex-B", Environment.ProcessPath!, true);
     if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet") cli.ArgumentList.Insert(0, Assembly.GetExecutingAssembly().Location);
     var quota = await Quota.Query(cli);

@@ -190,6 +190,7 @@ public sealed class Catalog
         }
         if (query)
         {
+            info.StandardInputEncoding = info.StandardOutputEncoding = new System.Text.UTF8Encoding(false);
             info.ArgumentList.Add("app-server"); info.RedirectStandardInput = info.RedirectStandardOutput = info.RedirectStandardError = info.CreateNoWindow = true;
             info.WorkingDirectory = Path.GetTempPath();
         }

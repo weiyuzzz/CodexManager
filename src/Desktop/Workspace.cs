@@ -254,11 +254,16 @@ public partial class MainWindow
     {
         var rows = Board.Targets.Where(a => a.Visible).ToList();
         if (rows.Count == 2 && layoutMode == 0) layoutMode = 1;
-        var signature = string.Join("|", rows.Select(c => c.Id + "=" + c.Row.Name)) + ":" + layoutMode;
+        string hint = Board.Targets.Any(c => c.Live.State == State.Confirm) ? "请先在主账号卡片确认归属" :
+            Board.Batch && Board.Targets.Count == 0 ? "请勾选运行中的实例" :
+            Board.Targets.Any(c => c.Live.State == State.Background) ? "请从托盘打开窗口" :
+            Board.Targets.Any(c => c.Live.State == State.Unknown) ? "窗口归属不明，请按 F5 刷新并检查权限" : "";
+        var signature = hint + string.Join("|", rows.Select(c => c.Id + "=" + c.Row.Name)) + ":" + layoutMode;
         if (signature == layoutSignature) return;
         layoutSignature = signature;
         Presets.Children.Clear();
         Targets.Text = rows.Count == 0 ? "当前没有可排列的窗口" : $"{rows.Count} 个窗口  ·  " + string.Join("、", rows.Select(x => x.Row.Name));
+        if (hint.Length > 0) Targets.Text += "　" + hint;
         Targets.ToolTip = Targets.Text;
         ApplyLayout.IsEnabled = rows.Count > 0;
         ApplyLayout.Content = rows.Count == 1 ? "铺满工作区" : "应用布局";

@@ -319,13 +319,13 @@ public partial class MainWindow : Window
                         case "confirm": Board.Confirmed = now.Client; break;
                         case "focus": if (!Windows.Focus(now.Client!)) notices.Add("Windows 未允许置前，请查看任务栏"); break;
                         case "close": Windows.Close(now.Client!); break;
-                        case "layout": Windows.Place(now.Client!, tiles[i]); break;
+                        case "layout": await Windows.Place(now.Client!, tiles[i]); break;
                     }
                 }
                 catch (Exception ex) { notices.Add(c.Row.Name + "　" + ex.Message); }
                 i++;
             }
-            Say(notices.Count > 0 ? string.Join("；", notices) : op switch { "confirm" => "已关联默认实例", "start" => "已发送启动请求", "close" => "已请求关闭。请检查客户端是否仍驻留托盘。", "layout" => "已发送窗口排列请求", _ => "已请求定位窗口" });
+            Say(notices.Count > 0 ? string.Join("；", notices) : op switch { "confirm" => "已关联默认实例", "start" => "已发送启动请求", "close" => "已请求关闭。请检查客户端是否仍驻留托盘。", "layout" => "已核对窗口位置和大小", _ => "已请求定位窗口" });
         }
         catch (Exception ex) { Fail(ex); }
         finally { busy = false; Draw(); }
@@ -345,21 +345,34 @@ public partial class MainWindow : Window
     {
         if (busy) return;
         busy = true;
+        string? home = null;
         try
         {
+            home = Store.Home(c.Id);
             string? exe = Store.Get("cli") as string;
             if (!File.Exists(exe))
             {
-                exe = ChooseCli(this);
+                exe = Windows.FindCli(Board.Last) ?? ChooseCli(this);
                 if (exe == null) return;
             }
-            if (!Ask("确认查询 " + c.Row.Name, "使用所选 CLI 临时启动 app-server，通过标准输入输出读取账号与额度。CLI 会读取本地配置，请确保目录和客户端可信。\n" + exe + "\n" + Store.Home(c.Id) + "\n\n结果对应 CLI 当前身份，请与桌面登录身份核对。", "查询")) return;
+            if (Windows.IsDesktop(exe)) throw new InvalidOperationException("所选的是桌面程序，请在系统设置选择 resources 目录中的原生 codex.exe。");
+            if (!Ask("确认查询 " + c.Row.Name, "请核对下方 CLI 路径和实例目录。确认后临时启动 app-server，通过标准输入输出读取账号与额度。CLI 会读取本地配置，请确保目录和客户端可信。\n" + exe + "\n" + home + "\n\n结果对应 CLI 当前身份，请与桌面登录身份核对。", "查询")) return;
             Say("查询中…"); Board.Usage.Remove(c.Id); Draw();
             var p = Store.Launch(c.Id, exe, true);
             var q = await Task.Run(() => Quota.Query(p)); Board.Usage[c.Id] = q; Draw();
             Say($"{c.Row.Name}  {q.Identity}　{c.Label1} {c.Percent1}　{c.Label2} {c.Percent2}。请核对 CLI 身份。");
         }
-        catch (Exception e) { Say("未获取额度：" + (e is OperationCanceledException ? "查询超时" : e.Message)); }
+        catch (Exception e)
+        {
+            string detail = e switch
+            {
+                OperationCanceledException => "查询超时，请检查网络或代理设置。",
+                InvalidOperationException { Message: "此目录尚未登录" } => "该实例的 CLI 尚未登录。请在下方 CODEX_HOME 对应的环境中使用 ChatGPT 登录。",
+                _ => e.Message
+            };
+            Say("未获取额度：" + detail);
+            MessageBox.Show(this, detail + "\n\n" + home, c.Row.Name + " · 未获取额度", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
         finally { busy = false; }
     }
 }

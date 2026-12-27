@@ -127,6 +127,8 @@ public partial class MainWindow
         if (pick.ShowDialog(owner) != true) return null;
         if (!Path.GetFileName(pick.FileName).Equals("codex.exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("请选择 codex.exe。");
+        if (Windows.IsDesktop(pick.FileName))
+            throw new InvalidOperationException("请选择 resources 中的原生 codex.exe，当前选择的是桌面程序。");
         Store.Set("cli", pick.FileName);
         return pick.FileName;
     }
@@ -144,7 +146,7 @@ public partial class MainWindow
             next.Set("root", next.Root); Store = next; Board.Usage.Clear(); Board.Pending.Clear(); Board.Confirmed = null;
             Undo.Visibility = Visibility.Collapsed; w.Close(); Reload(); Reset(); Discover();
         }));
-        panel.Children.Add(Txt("额外功能 · 官方 Codex CLI（可选）\n" + (Store.Get("cli") as string ?? "未配置")));
+        panel.Children.Add(Txt("额外功能 · 官方 Codex CLI（可选）\n" + (Store.Get("cli") as string ?? "查询时自动查找，找不到时手动选择")));
         panel.Children.Add(Btn("选择 codex.exe", () =>
         {
             if (ChooseCli(w) != null) { w.Close(); Say("已设置 CLI。仅在手动查询时启动。"); }

@@ -37,6 +37,10 @@ public class Detector
 }
 public record Area(int X, int Y, int Width, int Height)
 {
+    public bool Matches(Area actual) =>
+        Math.Abs(X - actual.X) <= 2 && Math.Abs(Y - actual.Y) <= 2 &&
+        Math.Abs(Width - actual.Width) <= 2 && Math.Abs(Height - actual.Height) <= 2;
+
     public Area[] Tile(int count, int mode)
     {
         if (count <= 0) return [];
@@ -68,7 +72,20 @@ public record Quota(string Identity, Limit? First, Limit? Second, DateTimeOffset
         if (!identity.TryGetProperty("account", out var acc) || acc.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("未能识别登录账号");
         if (acc.TryGetProperty("email", out var email) && email.GetString() is string mail && mail.IndexOf('@') is int at && at > 0)
             who = mail[..Math.Min(at, 2)] + "***" + mail[at..];
-        var limits = result.GetProperty("rateLimits");
+        result.TryGetProperty("rateLimits", out var legacy);
+        JsonElement limits = default;
+        if (result.TryGetProperty("rateLimitsByLimitId", out var buckets) && buckets.ValueKind == JsonValueKind.Object)
+            buckets.TryGetProperty("codex", out limits);
+        if (limits.ValueKind != JsonValueKind.Object ||
+            (!HasWindow(limits, "primary") && !HasWindow(limits, "secondary")))
+        {
+            if (legacy.ValueKind != JsonValueKind.Object ||
+                (legacy.TryGetProperty("limitId", out var key) && key.GetString() is not (null or "codex")))
+                throw new InvalidOperationException("此账号未返回 Codex 额度");
+            limits = legacy;
+        }
+        static bool HasWindow(JsonElement bucket, string key) =>
+            bucket.TryGetProperty(key, out var window) && window.ValueKind == JsonValueKind.Object;
         Limit? Window(string name)
         {
             if (!limits.TryGetProperty(name, out var w) || w.ValueKind != JsonValueKind.Object) return null;
@@ -76,7 +93,11 @@ public record Quota(string Identity, Limit? First, Limit? Second, DateTimeOffset
             return new(left, w.TryGetProperty("windowDurationMins", out var t) && t.TryGetInt32Safe(out var n) ? n : null,
              w.TryGetProperty("resetsAt", out var r) && r.ValueKind == JsonValueKind.Number ? DateTimeOffset.FromUnixTimeSeconds(r.GetInt64()).ToLocalTime() : null);
         }
-        return new(who, Window("primary"), Window("secondary"), DateTimeOffset.Now);
+        var first = Window("primary");
+        var second = Window("secondary");
+        if (first == null && second == null)
+            throw new InvalidOperationException("已登录，但服务端未提供 Codex 周期额度。请核对账号和套餐。");
+        return new(who, first, second, DateTimeOffset.Now);
     }
     public static async Task<Quota> Query(ProcessStartInfo info)
     {
@@ -92,7 +113,18 @@ public record Quota(string Identity, Limit? First, Limit? Second, DateTimeOffset
             {
                 using var doc = JsonDocument.Parse(s); var m = doc.RootElement;
                 if (!m.TryGetProperty("id", out var a) || !a.TryGetInt32Safe(out int actual) || id != actual || m.TryGetProperty("method", out _)) continue;
-                if (m.TryGetProperty("error", out _)) throw new InvalidOperationException("客户端不支持此查询或登录已失效：" + method);
+                if (m.TryGetProperty("error", out var error))
+                {
+                    int code = error.TryGetProperty("code", out var value) && value.TryGetInt32Safe(out var number) ? number : 0;
+                    string reason = code switch
+                    {
+                        -32601 or -32602 => "请更新官方 Codex CLI",
+                        401 or 403 => "请检查登录状态和工作区权限",
+                        429 => "请求过于频繁，请稍后重试",
+                        _ => "请检查网络和该实例的 ChatGPT 登录状态"
+                    };
+                    throw new InvalidOperationException($"{method} 查询失败（{code}）。{reason}");
+                }
                 return m.GetProperty("result").Clone();
             }
             throw new InvalidOperationException("App Server 提前退出");
@@ -100,10 +132,13 @@ public record Quota(string Identity, Limit? First, Limit? Second, DateTimeOffset
         try
         {
             p.StandardInput.AutoFlush = true;
-            await Call(1, "initialize", new { clientInfo = new { name = "codex_manager", title = "Codex Manager", version = "0.1.0" } });
+            await Call(1, "initialize", new { clientInfo = new { name = "codex_manager", title = "Codex Manager", version = "0.1.2" } });
             await Send(new { method = "initialized" });
             var identity = await Call(2, "account/read", new { refreshToken = false });
-            if (identity.GetProperty("account").ValueKind == JsonValueKind.Null) throw new InvalidOperationException("此目录尚未登录");
+            var account = identity.GetProperty("account");
+            if (account.ValueKind == JsonValueKind.Null) throw new InvalidOperationException("此目录尚未登录");
+            if (account.TryGetProperty("type", out var type) && type.GetString() != "chatgpt")
+                throw new InvalidOperationException("此实例未使用 ChatGPT 登录。API Key 等登录方式无法查询 ChatGPT 订阅额度。");
             return Parse(identity, await Call(3, "account/rateLimits/read"));
         }
         finally
